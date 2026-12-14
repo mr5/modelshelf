@@ -362,24 +362,25 @@ export function FileTree({
   }
   return (
     <section className="grid min-w-0 gap-2.5 pt-1">
-      <div className="grid items-end gap-3.5 sm:grid-cols-[auto_minmax(220px,340px)] sm:justify-between">
-        <div className="grid gap-0.5">
-          <span className="text-xs text-muted-foreground">{title}</span>
-          <strong className="text-[15px] font-semibold">
-            {files.length.toLocaleString()}{" "}
-            {files.length === 1 ? "file" : "files"}
-          </strong>
-        </div>
+      <div className="grid items-center gap-3 sm:grid-cols-[auto_minmax(220px,340px)] sm:justify-between">
+        <h3 className="text-sm font-semibold">
+          {title}{" "}
+          <span className="ml-1 font-normal text-muted-foreground">
+            {files.length.toLocaleString()}
+          </span>
+        </h3>
         <Input
           type="search"
           value={query}
-          placeholder="Filter file tree"
+          placeholder="Filter files…"
+          className="min-w-0"
+          classNames={{ input: "sm:text-sm" }}
           aria-label={`Filter ${title.toLocaleLowerCase()}`}
           leftIcon={<Search />}
           onChange={setQuery}
         />
       </div>
-      <FileListFrame className="max-h-[390px] p-2">
+      <FileListFrame className="max-h-[300px] rounded-xl p-2">
         <BeuiFileTree
           ariaLabel={title}
           expandedIds={normalizedQuery ? folders(visible) : [...expanded]}

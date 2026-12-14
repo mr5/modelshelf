@@ -40,7 +40,7 @@ export function SearchField({
         onOpenChange={() => setFilterTypedValue(false)}
         filter={remote || !filterTypedValue ? () => true : undefined}
       >
-        <ComboboxTrigger>
+        <ComboboxTrigger className="h-11 min-w-0 bg-background">
           <ComboboxInput
             aria-label={label}
             placeholder={placeholder}

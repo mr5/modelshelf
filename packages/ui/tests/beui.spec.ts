@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { ArtifactDetail, DownloadTask } from "../src/types";
+import { createArtifactFixtures } from "../dev/fixtures";
 
 const task: DownloadTask = {
   id: "paused-task",
@@ -749,11 +750,11 @@ test("browser history closes a detail route and returns focus to its opener", as
   page,
 }) => {
   await page.goto("/artifacts");
-  const opener = page.getByRole("button", {
-    name: "View details",
+  const opener = page.getByRole("link", {
+    name: "Model One",
     exact: true,
   });
-  await opener.click();
+  await page.getByRole("article").click({ position: { x: 10, y: 50 } });
   await expect(page).toHaveURL(/\/artifacts\/artifact-one$/);
   await expect(
     page.getByRole("dialog", { name: "Artifact details" }),
@@ -998,7 +999,7 @@ test("artifact filters survive detail routes, reload and browser history without
     document.documentElement.dataset.navigationToken = value;
     return value;
   });
-  await page.getByRole("button", { name: "View details", exact: true }).click();
+  await page.getByRole("link", { name: "Model One", exact: true }).click();
   await expect(page).toHaveURL(
     /\/artifacts\/artifact-one\?q=model&provider=huggingface&sort=name%3Aasc$/,
   );
@@ -1059,9 +1060,8 @@ test("guide contents resolve duplicate headings and keep keyboard focus below th
   await page.goto("/integration");
   const contents = page.getByRole("complementary", { name: "On this page" });
   await contents
-    .getByRole("link", { name: "Setup", exact: true })
-    .nth(1)
-    .click();
+    .getByRole("combobox", { name: "On this page" })
+    .selectOption("setup-1");
   await expect(page).toHaveURL(/#setup-1$/);
   const heading = page.locator("#setup-1");
   await expect(heading).toBeFocused();
@@ -1101,7 +1101,9 @@ test("all screens fit small portrait and landscape layouts in both themes", asyn
         if (path === "/integration")
           await expect(page.locator("article")).toBeVisible();
         if (path === "/artifacts")
-          await expect(page.getByRole("button", { name: "View details", exact: true })).toBeVisible();
+          await expect(
+            page.getByRole("link", { name: "Model One", exact: true }),
+          ).toBeVisible();
         if (path === "/tasks/paused-task" || path === "/artifacts/artifact-one")
           await expect(page.getByRole("dialog")).toBeVisible();
         expect(
@@ -1119,4 +1121,294 @@ test("all screens fit small portrait and landscape layouts in both themes", asyn
       }
     }
   }
+});
+
+test("artifact and task modals keep their full shape during normal motion", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  for (const [path, title, dialogName] of [
+    ["/artifacts", "Model One", "Artifact details"],
+    ["/tasks", "acme/model", "Task details"],
+  ]) {
+    await page.goto(path);
+    const opener = page.getByRole("link", { name: title, exact: true });
+    await opener.click();
+    const dialog = page.getByRole("dialog", { name: dialogName });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveCSS("clip-path", "none");
+    await expect(dialog).toHaveCSS("transform", "none");
+    await expect(dialog).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  }
+});
+
+test("varied artifact cards align their content and actions at desktop and narrow widths", async ({
+  page,
+}, testInfo) => {
+  const fixtures = createArtifactFixtures();
+  await page.route("**/api/v1/artifacts/page?*", (route) =>
+    route.fulfill({
+      json: {
+        items: fixtures.map((item) => item.summary),
+        total: fixtures.length,
+        hasMore: false,
+      },
+    }),
+  );
+  for (const width of [1280, 768, 640, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/artifacts");
+    const cards = page.getByRole("article");
+    await expect(cards).toHaveCount(10);
+    await expect(
+      cards.first().getByRole("link", { name: /Hugging Face Hub/ }),
+    ).toHaveAttribute("href", /huggingface\.co\/Qwen\/Qwen3-32B/);
+    await expect(cards.first().getByRole("button")).toHaveCount(1);
+    await expect(cards.first()).toContainText("61 GiB");
+    for (const [index, vendor] of [
+      "Qwen",
+      "unsloth",
+      "Qwen",
+      "BAAI",
+      "meta-llama",
+      "ggml-org",
+      "google",
+    ].entries()) {
+      await expect(
+        cards.nth(index).getByTitle(vendor, { exact: true }),
+      ).toContainText(vendor);
+    }
+    for (const index of [7, 8]) {
+      await expect(
+        cards.nth(index).getByText("Vendor", { exact: true }),
+      ).toHaveCount(0);
+    }
+    await expect(cards.first()).not.toContainText("Revision");
+    await expect(
+      page.getByRole("heading", {
+        name: fixtures[4]!.summary.alias,
+        exact: true,
+      }),
+    ).toBeVisible();
+    if (width >= 640) {
+      const navEnd = await page
+        .getByRole("link", { name: "Integration" })
+        .boundingBox();
+      const theme = await page
+        .getByRole("button", { name: /^Theme:/ })
+        .boundingBox();
+      expect(navEnd!.x + navEnd!.width).toBeLessThanOrEqual(theme!.x);
+    }
+    const bounds = await cards.evaluateAll((elements) =>
+      elements.map((element) => {
+        const box = element.getBoundingClientRect();
+        return {
+          top: box.top,
+          height: box.height,
+          title: element.querySelector("h2")!.getBoundingClientRect().top,
+          source: element
+            .querySelector(":scope > div:last-child")!
+            .getBoundingClientRect().top,
+          actions: element.querySelector("button")!.getBoundingClientRect().top,
+        };
+      }),
+    );
+    for (const first of bounds) {
+      expect(first.height).toBeLessThanOrEqual(144);
+      for (const other of bounds.filter(
+        (item) => Math.abs(item.top - first.top) < 1,
+      )) {
+        for (const key of ["height", "title", "source", "actions"] as const)
+          expect(
+            Math.abs(first[key] - other[key]),
+            `${width}px ${key}`,
+          ).toBeLessThan(1);
+      }
+    }
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath(`artifact-grid-${width}.png`),
+      fullPage: width !== 1280,
+    });
+  }
+  const lastCard = page.getByRole("article").last();
+  await lastCard.scrollIntoViewIfNeeded();
+  await lastCard.getByRole("button").click();
+  await expect(
+    page.getByRole("button", { name: "Copy CLI command" }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect(
+    page.getByRole("button", { name: "Delete artifact" }),
+  ).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/artifacts");
+  await expect(page.getByRole("article")).toHaveCount(10);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({
+    path: testInfo.outputPath("artifact-grid-dark-1280.png"),
+  });
+});
+
+test("artifact secondary actions remain available through the more popover", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          sessionStorage.setItem("copied-artifact-text", value);
+        },
+      },
+    });
+  });
+  await page.goto("/artifacts");
+  const card = page.getByRole("article", { name: "Model One", exact: true });
+  const more = card.getByRole("button", {
+    name: "More actions for Model One",
+    exact: true,
+  });
+  await more.click();
+  await page
+    .getByRole("button", { name: "Copy CLI command", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => sessionStorage.getItem("copied-artifact-text")),
+    )
+    .toContain(
+      "modelshelf add huggingface acme/model --revision locked-commit",
+    );
+  await expect(
+    page.getByRole("button", { name: "Copy model config", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Copy model config", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => sessionStorage.getItem("copied-artifact-text")),
+    )
+    .toContain('revision: "locked-commit"');
+  await expect(
+    page.getByRole("button", { name: "Set alias", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Delete artifact", exact: true })
+    .click();
+  await expect(
+    page.getByText("Delete Model One?", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await more.click();
+  await page.getByRole("button", { name: "Set alias", exact: true }).click();
+  await expect(page).toHaveURL(/\/artifacts\/artifact-one$/);
+  await expect(
+    page.getByRole("textbox", { name: "Artifact alias" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/artifacts$/);
+  await more.click();
+  await page
+    .getByRole("button", { name: "Delete artifact", exact: true })
+    .click();
+  const deletion = page.waitForRequest(
+    (request) =>
+      request.method() === "DELETE" &&
+      request.url().endsWith("/artifacts/artifact-one"),
+  );
+  await page
+    .getByRole("group", { name: "Delete Model One?", exact: true })
+    .getByRole("button", { name: "Delete artifact", exact: true })
+    .click();
+  await deletion;
+  await expect(card).toHaveCount(0);
+});
+
+test("guide can retry loading and jump directly to a subsection", async ({
+  page,
+}) => {
+  let unavailable = true;
+  await page.route("**/integration.md", (route) => {
+    if (unavailable) return route.fulfill({ status: 503 });
+    return route.fulfill({
+      contentType: "text/markdown",
+      body: "# Guide\n\n## Install\n\n### Linux\n\n" + "Step.\n\n".repeat(48),
+    });
+  });
+  await page.goto("/integration");
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  unavailable = false;
+  await retry.click();
+  const section = page.getByRole("link", { name: "Linux", exact: true });
+  await section.click();
+  await expect(page).toHaveURL(/#linux$/);
+  await expect(section).toHaveAttribute("aria-current", "location");
+  await expect(page.getByRole("heading", { name: "Linux" })).toBeFocused();
+});
+
+test("sign-in keeps a protected detail URL and its filters after a wrong password", async ({
+  page,
+}) => {
+  let signedIn = false;
+  await page.route("**/api/v1/auth/session", (route) =>
+    route.fulfill({ json: { authenticated: signedIn } }),
+  );
+  await page.route("**/api/v1/auth/login", (route) => {
+    signedIn = route.request().postDataJSON().password === "test-password";
+    return route.fulfill({
+      status: signedIn ? 200 : 401,
+      json: { ok: signedIn },
+    });
+  });
+  await page.goto("/tasks/paused-task?statusFilter=paused");
+  const password = page.getByLabel("Password", { exact: true });
+  await password.fill("wrong");
+  await password.press("Enter");
+  await expect(page.getByText(/Sign-in failed/)).toBeVisible();
+  await expect(password).toBeFocused();
+  await password.fill("test-password");
+  await expect(page.getByText(/Sign-in failed/)).toHaveCount(0);
+  await password.press("Enter");
+  await expect(page).toHaveURL(/tasks\/paused-task\?statusFilter=paused$/);
+  await expect(
+    page.getByRole("dialog", { name: "Task details" }),
+  ).toBeVisible();
+});
+
+test("an existing artifact opens directly from download review", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/providers/*/estimate?*", (route) =>
+    route.fulfill({
+      json: {
+        provider: "huggingface",
+        sourceId: "acme/model",
+        requestedRevision: "main",
+        downloadable: true,
+        metadata: [],
+        duplicate: { kind: "artifact", artifactId: "artifact-one" },
+      },
+    }),
+  );
+  await page.goto("/tasks/new");
+  await page.getByRole("combobox", { name: "Model ID" }).fill("acme/model");
+  await page.getByRole("heading", { name: "Download a model" }).click();
+  await page.getByRole("button", { name: "View artifact" }).click();
+  await expect(page).toHaveURL(/artifacts\/artifact-one$/);
+  const dialog = page.getByRole("dialog", { name: "Artifact details" });
+  await expect(dialog.getByText("Content SHA-256")).toBeHidden();
+  await dialog.getByText("Checksums and storage path").click();
+  await expect(dialog.getByText("Content SHA-256")).toBeVisible();
 });

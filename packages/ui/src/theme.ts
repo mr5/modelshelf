@@ -23,5 +23,5 @@ export function applyTheme(preference: ThemePreference) {
   document.documentElement.dataset.theme = resolved;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", resolved === "dark" ? "#111614" : "#fcfdfc");
+    ?.setAttribute("content", resolved === "dark" ? "#101217" : "#f7f8fa");
 }

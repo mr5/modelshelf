@@ -50,7 +50,7 @@ export interface CenterMorphModalProps {
 }
 
 /**
- * A modal whose full-size surface unfolds outward from its exact center.
+ * A centered modal with a shared fade for the panel and backdrop.
  * Supports controlled and uncontrolled state through composable primitives.
  */
 export function CenterMorphModal({
@@ -158,25 +158,13 @@ export interface CenterMorphModalContentProps {
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
+  "summary",
   "button:not([disabled])",
   "input:not([disabled])",
   "select:not([disabled])",
   "textarea:not([disabled])",
   '[tabindex]:not([tabindex="-1"])',
 ].join(",");
-
-const CENTER_FOLDED_CLIP =
-  "inset(48% 48% 48% 48% round 30px)";
-const CENTER_OPEN_CLIP = "inset(0% 0% 0% 0% round 30px)";
-
-// Complex clip-path strings can snap when a spring resolves its final distance.
-// Keep the radius constant so the whole duration reads as surface unfolding,
-// rather than finishing early and spending its last frames rounding corners.
-const CENTER_UNFOLD_EASE = [0.2, 0, 0.2, 1] as const;
-const CENTER_UNFOLD_TRANSITION = {
-  duration: 0.43,
-  ease: CENTER_UNFOLD_EASE,
-} as const;
 
 function getFocusableElements(root: HTMLElement | null) {
   if (!root) return [];
@@ -215,8 +203,9 @@ export function CenterMorphModalContent({
       .filter((panel) => !panelRef.current?.contains(panel) && !panel.closest("[inert]") && panel.getClientRects().length > 0);
 
     const focusFrame = requestAnimationFrame(() => {
-      const [firstFocusable] = getFocusableElements(panelRef.current);
-      (firstFocusable ?? panelRef.current)?.focus();
+      if (!panelRef.current?.contains(document.activeElement)) {
+        panelRef.current?.focus({ preventScroll: true });
+      }
     });
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -243,7 +232,7 @@ export function CenterMorphModalContent({
       const last = focusable[focusable.length - 1];
       if (!focusable.includes(document.activeElement as HTMLElement)) {
         event.preventDefault();
-        first.focus();
+        (event.shiftKey ? last : first).focus();
       } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -265,6 +254,13 @@ export function CenterMorphModalContent({
 
   if (!mounted) return null;
 
+  const fade = {
+    initial: reduce ? false : { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: { opacity: 0, transition: { duration: reduce ? 0 : 0.1 } },
+    transition: { duration: reduce ? 0 : 0.15, ease: EASE_OUT },
+  } as const;
+
   return createPortal(
     <AnimatePresence>
       {context.open ? (
@@ -276,14 +272,8 @@ export function CenterMorphModalContent({
                 aria-label="Dismiss modal"
                 tabIndex={-1}
                 disabled={!dismissible}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                {...fade}
                 {...gate}
-                transition={{
-                  duration: reduce ? 0.1 : 0.28,
-                  ease: EASE_OUT,
-                }}
                 onClick={() => context.setOpen(false)}
                 className={cn(
                   "pointer-events-auto fixed inset-0 z-[100] h-full w-full cursor-default bg-(--overlay) backdrop-blur-sm",
@@ -298,8 +288,6 @@ export function CenterMorphModalContent({
                 inert={!isPresent}
                 className="pointer-events-none fixed inset-4 z-[100] flex items-center justify-center overflow-y-auto drop-shadow-2xl"
               >
-                {/* Drop-shadow reads the clipped child's alpha, so depth follows the
-                    unfolding silhouette without introducing another panel layer. */}
                 <div className="flex w-full flex-col items-center py-8">
                   <motion.div
                     ref={panelRef}
@@ -309,64 +297,24 @@ export function CenterMorphModalContent({
                     aria-label={ariaLabel}
                     aria-describedby={ariaDescribedBy}
                     tabIndex={-1}
-                    initial={
-                      reduce
-                        ? { opacity: 0, clipPath: CENTER_OPEN_CLIP }
-                        : { opacity: 1, clipPath: CENTER_FOLDED_CLIP }
-                    }
-                    animate={{
-                      opacity: 1,
-                      clipPath: CENTER_OPEN_CLIP,
-                    }}
-                    exit={
-                      reduce
-                        ? {
-                            opacity: 0,
-                            clipPath: CENTER_OPEN_CLIP,
-                          }
-                        : {
-                            opacity: 1,
-                            clipPath: CENTER_FOLDED_CLIP,
-                          }
-                    }
+                    {...fade}
                     {...gate}
-                    transition={
-                      reduce
-                        ? { duration: 0.14, ease: EASE_OUT }
-                        : CENTER_UNFOLD_TRANSITION
-                    }
                     className={cn(
-                      "pointer-events-auto relative w-full max-w-[26rem] origin-center overflow-hidden rounded-3xl border border-border bg-card will-change-[clip-path]",
+                      "pointer-events-auto relative w-full max-w-[26rem] overflow-hidden rounded-2xl border border-border bg-card",
                       className,
                     )}
                   >
                     {children}
 
                     {showCloseButton ? (
-                      <motion.button
+                      <button
                         type="button"
                         aria-label={closeButtonLabel}
                         onClick={() => context.setOpen(false)}
-                        initial={
-                          reduce
-                            ? { opacity: 0 }
-                            : { opacity: 0, scale: 0.8 }
-                        }
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{
-                          opacity: 0,
-                          scale: reduce ? 1 : 0.88,
-                          transition: { duration: 0.1, ease: EASE_OUT },
-                        }}
-                        transition={{
-                          delay: reduce ? 0 : 0.16,
-                          duration: reduce ? 0.12 : 0.2,
-                          ease: EASE_OUT,
-                        }}
                         className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
-                      </motion.button>
+                      </button>
                     ) : null}
                   </motion.div>
                 </div>

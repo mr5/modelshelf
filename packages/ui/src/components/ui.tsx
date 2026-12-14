@@ -1,4 +1,4 @@
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, Search } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   createContext,
@@ -26,6 +26,7 @@ import {
   StatefulButton,
 } from "@/components/motion/button/stateful";
 import { Checkbox } from "@/components/motion/checkbox";
+import { Input } from "@/components/motion/input";
 import { Loader } from "@/components/motion/loader";
 import {
   Select,
@@ -53,7 +54,7 @@ export function PageShell({
   return (
     <div
       className={cn(
-        "min-w-0 pb-16 pt-8 sm:pb-20 sm:pt-12",
+        "min-w-0 pb-16 pt-6 sm:pb-20 sm:pt-10",
         narrow && "mx-auto w-full max-w-[760px]",
         className,
       )}
@@ -89,7 +90,7 @@ export function Eyebrow({
   return (
     <p
       className={cn(
-        "mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary",
+        "mb-1 text-xs font-medium text-muted-foreground",
         className,
       )}
     >
@@ -99,25 +100,35 @@ export function Eyebrow({
 }
 
 export function PageHeader({
-  eyebrow,
+  count,
   title,
   description,
   actions,
 }: {
-  eyebrow: string;
+  count?: number;
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-5 border-b border-border pb-7">
+    <div className="mb-6 flex min-h-9 flex-wrap items-center justify-between gap-3">
       <div className="min-w-0 max-w-3xl">
-        <Eyebrow>{eyebrow}</Eyebrow>
-        <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">
-          {title}
-        </h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">
+            {title}
+          </h1>
+          {count !== undefined && (
+            <span
+              role="status"
+              className="text-sm font-medium tabular-nums text-muted-foreground"
+            >
+              {count.toLocaleString()}
+              <span className="sr-only"> matching {title.toLowerCase()}</span>
+            </span>
+          )}
+        </div>
         {description && (
-          <p className="mt-3 max-w-[65ch] text-pretty text-sm leading-7 text-muted-foreground sm:text-base">
+          <p className="mt-2 max-w-[70ch] text-pretty text-sm leading-6 text-muted-foreground">
             {description}
           </p>
         )}
@@ -142,7 +153,7 @@ export function Panel({
   return (
     <section
       className={cn(
-        "min-w-0 rounded-2xl border border-border bg-card shadow-(--surface-shadow)",
+        "min-w-0 rounded-xl border border-border bg-card",
         className,
       )}
     >
@@ -263,7 +274,7 @@ export function Notice({
       className={cn(
         "grid gap-1 rounded-2xl border px-4 py-3 text-[13px] leading-relaxed text-foreground",
         tone === "warning" && "border-amber-500/30 bg-amber-500/10",
-        tone === "success" && "border-emerald-500/30 bg-emerald-500/10",
+        tone === "success" && "border-success/25 bg-success/5",
         className,
       )}
     >
@@ -429,9 +440,39 @@ export function SwitchRow({
   );
 }
 
+export function FilterBar({
+  label,
+  placeholder,
+  query,
+  onChange,
+  children,
+}: {
+  label: string;
+  placeholder: string;
+  query: string;
+  onChange: (query: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="relative z-20 mb-6 grid grid-cols-2 gap-3 min-[740px]:grid-cols-[minmax(0,1fr)_186px_186px] lg:grid-cols-[minmax(0,1fr)_200px_212px]">
+      <Input
+        className="col-span-2 min-w-0 min-[740px]:col-span-1"
+        classNames={{ field: "bg-card", input: "sm:text-sm" }}
+        aria-label={label}
+        placeholder={placeholder}
+        leftIcon={<Search />}
+        value={query}
+        onChange={onChange}
+      />
+      {children}
+    </div>
+  );
+}
+
 /** A labelled beUI select. Long option lists scroll inside the unfolded panel. */
 export function SelectField<T extends string>({
   label,
+  compact = false,
   value,
   options,
   onChange,
@@ -441,6 +482,7 @@ export function SelectField<T extends string>({
   contentClassName,
 }: {
   label: string;
+  compact?: boolean;
   value: T;
   options: ReadonlyArray<{ value: T; label: string }>;
   onChange: (value: T) => void;
@@ -461,7 +503,11 @@ export function SelectField<T extends string>({
       ref={rootRef}
       role="group"
       aria-label={label}
-      className={cn("grid gap-1.5", className)}
+      className={cn(
+        "grid gap-1.5",
+        compact && "min-w-0 grid-cols-1",
+        className,
+      )}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -503,7 +549,7 @@ export function SelectField<T extends string>({
         }
       }}
     >
-      <span className="px-1 text-sm font-medium">{label}</span>
+      {!compact && <span className="px-1 text-sm font-medium">{label}</span>}
       <Select
         value={value}
         open={open}
@@ -514,11 +560,17 @@ export function SelectField<T extends string>({
           requestAnimationFrame(() => trigger()?.focus());
         }}
       >
-        <SelectTrigger className={triggerClassName}>
+        <SelectTrigger
+          className={cn(compact && "bg-card text-left", triggerClassName)}
+        >
           <span className="sr-only">{label}:</span>
-          {triggerContent ?? <SelectValue />}
+          {triggerContent ?? (
+            <SelectValue className={compact ? "truncate" : undefined} />
+          )}
         </SelectTrigger>
-        <SelectContent className={contentClassName}>
+        <SelectContent
+          className={cn(compact && "min-w-48 bg-card", contentClassName)}
+        >
           <div className="max-h-72 overflow-y-auto overscroll-contain">
             {options.map((option) => (
               <SelectItem key={option.value} value={option.value}>
@@ -697,9 +749,9 @@ export function MetaTile({
   className?: string;
 }) {
   return (
-    <Inset
+    <div
       className={cn(
-        "grid min-w-0 content-start gap-1 px-4 py-3",
+        "grid min-w-0 content-start gap-1",
         wide && "sm:col-span-2",
         className,
       )}
@@ -713,7 +765,7 @@ export function MetaTile({
       >
         {children}
       </strong>
-    </Inset>
+    </div>
   );
 }
 

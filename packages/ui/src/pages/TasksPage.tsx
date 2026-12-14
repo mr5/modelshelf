@@ -4,7 +4,6 @@ import {
   ChevronRight,
   GripVertical,
   Plus,
-  Search,
   Trash2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -17,10 +16,10 @@ import {
 } from "react-router-dom";
 import { Button } from "@/components/motion/button/base";
 import { Table, type TableColumn } from "@/components/motion/table";
-import { Input } from "@/components/motion/input";
 import {
   EmptyState,
   ErrorBox,
+  FilterBar,
   PageHeader,
   PageShell,
   ProgressBar,
@@ -42,6 +41,11 @@ import type {
   ServerInfo,
   TaskStatus,
 } from "../types.ts";
+import {
+  SourceLogo,
+  providerLabel,
+  sourceOptions,
+} from "../components/SourceLogo.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 
 const terminalStatuses = new Set<TaskStatus>([
@@ -52,27 +56,12 @@ const terminalStatuses = new Set<TaskStatus>([
 const sortableQueueStatuses = new Set<TaskStatus>(["queued", "paused"]);
 const pageSize = 50;
 
-const providers: Array<{ value: Provider; label: string }> = [
-  { value: "huggingface", label: "Hugging Face Hub" },
-  { value: "modelscope-cn", label: "ModelScope CN" },
-  { value: "modelscope-ai", label: "ModelScope AI" },
-  { value: "github-release", label: "GitHub Releases" },
-  { value: "kaggle", label: "Kaggle Models" },
-  { value: "http", label: "Generic HTTP" },
-  { value: "filesystem", label: "Filesystem import" },
-];
-
 type StatusFilter = "active-paused" | "active" | TaskStatus | "all";
-
-const sourceOptions: Array<{ value: Provider | ""; label: string }> = [
-  { value: "", label: "All sources" },
-  ...providers,
-];
 
 const statusOptions: Array<{ value: StatusFilter; label: string }> = [
   { value: "active-paused", label: "Active & paused" },
   { value: "all", label: "All statuses" },
-  { value: "active", label: "Active (all in-progress phases)" },
+  { value: "active", label: "Active" },
   { value: "scheduled", label: "Scheduled" },
   { value: "downloading", label: "Downloading" },
   { value: "paused", label: "Paused" },
@@ -146,7 +135,6 @@ export function TasksPage() {
   }
   useEffect(() => {
     let active = true;
-    setLoading(true);
     void api<ServerInfo>("/info")
       .then((info) => {
         if (active) setLimits(info.downloads);
@@ -157,6 +145,13 @@ export function TasksPage() {
             `Could not load download limits: ${cause instanceof Error ? cause.message : String(cause)}`,
           );
       });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
     async function load() {
       try {
         const parameters = new URLSearchParams({
@@ -407,15 +402,16 @@ export function TasksPage() {
           >
             {task.sourceId}
           </Link>
-          <span className="mt-1 block text-xs text-muted-foreground">
-            {task.provider}
+          <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <SourceLogo provider={task.provider} />
+            {providerLabel(task.provider)}
           </span>
           {layout !== "wide" && (
             <>
               <div className="mt-1">
                 <TaskRevision task={task} />
               </div>
-              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 <span>Updated </span>
                 <time dateTime={task.updatedAt}>
                   {new Date(task.updatedAt).toLocaleString()}
@@ -474,7 +470,7 @@ export function TasksPage() {
     {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
-      width: "64px",
+      width: "76px",
       align: "right",
       cell: (task) =>
         terminalStatuses.has(task.status) && (
@@ -521,19 +517,17 @@ export function TasksPage() {
   return (
     <PageShell>
       <PageHeader
-        eyebrow="Ingestion queue"
         title="Downloads"
-        description={
-          <>
-            Manage downloads, review progress and prioritize your queue.
-            {limits &&
-              ` Up to ${limits.maxConcurrent} tasks run at once, with ${limits.maxConcurrentPerSource} per source.`}{" "}
-          </>
-        }
+        count={loading || tasksError ? undefined : total}
         actions={
-          <Button onClick={() => navigate("/tasks/new")}>
+          <Button
+            className="px-3 sm:px-5 max-[360px]:size-11"
+            title="New download"
+            aria-label="New download"
+            onClick={() => navigate("/tasks/new")}
+          >
             <Plus className="size-4" aria-hidden />
-            New download
+            <span className="max-[360px]:sr-only">New download</span>
           </Button>
         }
       />
@@ -546,23 +540,22 @@ export function TasksPage() {
           <ErrorBox>Could not reorder downloads: {queueError}</ErrorBox>
         )}
       </div>
-      <div className="relative z-20 mb-5 grid items-end gap-4 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[minmax(260px,1fr)_220px_240px]">
-        <Input
-          className="sm:col-span-2 lg:col-span-1"
-          aria-label="Search downloads"
-          label="Search downloads"
-          placeholder="Search model ID or revision…"
-          leftIcon={<Search />}
-          value={query}
-          onChange={(value) => updateFilters({ q: value, offset: 0 })}
-        />
+      <FilterBar
+        label="Search downloads"
+        placeholder="Search downloads…"
+        query={query}
+        onChange={(value) => updateFilters({ q: value, offset: 0 })}
+      >
         <SelectField
+          compact
           label="Source"
           value={provider}
           options={sourceOptions}
           onChange={(value) => updateFilters({ provider: value, offset: 0 })}
         />
         <SelectField
+          compact
+          contentClassName="left-auto"
           label="Status"
           value={statusFilter}
           options={statusOptions}
@@ -570,16 +563,18 @@ export function TasksPage() {
             updateFilters({ statusFilter: value, offset: 0 })
           }
         />
-      </div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs leading-relaxed text-muted-foreground">
-        <span role="status">
-          {loading
-            ? "Updating downloads…"
-            : `${total.toLocaleString()} matching downloads`}
-        </span>
+      </FilterBar>
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs leading-relaxed text-muted-foreground">
+        {limits && (
+          <span>
+            Up to {limits.maxConcurrent} concurrent downloads ·{" "}
+            {limits.maxConcurrentPerSource} per source
+          </span>
+        )}
         {(query || provider || statusFilter !== "active-paused") && (
           <Button
             variant="ghost"
+            className="min-h-6 px-0 text-primary"
             size="sm"
             onClick={() =>
               updateFilters({
@@ -593,13 +588,18 @@ export function TasksPage() {
             Reset filters
           </Button>
         )}
-        <span>Reorder with the grip or focus it and use ↑ / ↓.</span>
+        {tasks.filter((item) => sortableQueueStatuses.has(item.status)).length >
+          1 && (
+          <span className="ml-auto hidden lg:inline">
+            Drag the grip or focus it and press ↑ / ↓ to reorder.
+          </span>
+        )}
       </div>
       <div
         ref={queueRef}
         role="region"
         aria-label="Download queue"
-        className="scroll-mt-32 overflow-hidden rounded-2xl border border-border bg-card shadow-(--surface-shadow) sm:scroll-mt-20"
+        className="scroll-mt-32 overflow-hidden rounded-xl border border-border bg-card sm:scroll-mt-20"
         onDragOver={(event) => {
           const target = queueRow(event.target);
           if (target) markQueueDrop(event, target.task.id, target.row);
@@ -630,7 +630,7 @@ export function TasksPage() {
           scrollMode="page"
           loading={loading}
           emptyState={null}
-          className={`border-0 [&_thead_tr]:h-12! [&_th>div]:h-12! [&_th]:static [&_td]:py-4 [&_td]:whitespace-normal [&_tr:has([data-drop=before])>td]:shadow-[inset_0_3px_0_var(--primary)] [&_tr:has([data-drop=after])>td]:shadow-[inset_0_-3px_0_var(--primary)] ${queueEmpty ? "[&_tbody]:hidden" : ""}`}
+          className={`border-0 bg-card [&_th]:bg-muted/60 [&_th]:text-xs [&_thead_tr]:h-10! [&_th>div]:h-10! [&_th]:static [&_td]:py-4 [&_td]:whitespace-normal [&_tr:has([data-drop=before])>td]:shadow-[inset_0_3px_0_var(--primary)] [&_tr:has([data-drop=after])>td]:shadow-[inset_0_-3px_0_var(--primary)] ${queueEmpty ? "[&_tbody]:hidden" : ""}`}
         />
         {queueEmpty && (
           <EmptyState title="No matching downloads">
@@ -736,6 +736,11 @@ function TaskProgress({ task }: { task: DownloadTask }) {
         <span className="text-xs font-semibold">{activity.label}</span>
       )}
       <span className="mt-1 block whitespace-normal text-xs text-muted-foreground">
+        {activity.showBar && activity.percent !== undefined && (
+          <strong className="mr-2 font-medium tabular-nums text-foreground">
+            {activity.percent}%
+          </strong>
+        )}
         {activity.value}
       </span>
     </div>

@@ -127,23 +127,17 @@ export function CodeBlock({
             {filename}
           </span>
         ) : null}
-        <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground/55">
+        <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
           {language}
         </span>
-        <span
-          className={cn(
-            "ml-auto inline-flex shrink-0 items-center gap-1 text-[10px] font-medium",
-            streaming
-              ? "text-blue-600 dark:text-blue-400"
-              : "text-emerald-600 dark:text-emerald-400",
+        <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
+          {streaming && (
+            <>
+              <LoaderCircle className={cn("size-3", !reduce && "animate-spin")} />
+              Writing
+            </>
           )}
-        >
-          {streaming ? (
-            <LoaderCircle className={cn("size-3", !reduce && "animate-spin")} />
-          ) : (
-            <Check className="size-3" />
-          )}
-          {streaming ? "Writing" : "Ready"}
+          {copied && "Copied"}
         </span>
         {copyable || onCopy ? (
           <motion.button
@@ -153,7 +147,7 @@ export function CodeBlock({
             onClick={handleCopy}
             whileTap={reduce ? undefined : { scale: 0.9 }}
             transition={SPRING_PRESS}
-            className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             {copied ? (
               <Check className="size-3.5" />
@@ -171,7 +165,7 @@ export function CodeBlock({
         className="scrollbar-hide overflow-auto border-t border-foreground/[0.06] py-2"
         style={{ maxHeight }}
       >
-        <pre className="m-0 min-w-max font-mono text-xs leading-5 text-foreground/85">
+        <pre className={cn("m-0 font-mono text-xs leading-5 text-foreground/85", !wrap && "min-w-max")}>
           <code>
             {lines.map((line, index) => {
               const lineNumber = index + 1;
@@ -197,7 +191,7 @@ export function CodeBlock({
                     className={cn(
                       "pr-4",
                       showLineNumbers ? "pl-1" : "pl-4",
-                      wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre",
+                      wrap ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "whitespace-pre",
                     )}
                   />
                 </span>

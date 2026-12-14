@@ -1,23 +1,32 @@
 import {
   Copy,
   ExternalLink,
-  Eye,
   Gem,
   HardDrive,
-  Search,
+  MoreHorizontal,
+  Terminal,
   Tag,
   Trash2,
   X,
 } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Link,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { siGithub, siHuggingface, siKaggle, siModelscope } from "simple-icons";
+import {
+  SourceLogo,
+  providerLabel,
+  sourceOptions,
+} from "../components/SourceLogo.tsx";
 import { Button } from "@/components/motion/button/base";
 import { StatefulButton } from "@/components/motion/button/stateful";
 import {
@@ -25,28 +34,31 @@ import {
   CenterMorphModalContent,
 } from "@/components/motion/center-morph-modal";
 import { Input } from "@/components/motion/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/motion/popover";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
 import {
   CopyButton,
   EmptyState,
   ErrorBox,
-  Eyebrow,
+  FilterBar,
   Loading,
   MetaTile,
   PageHeader,
   PageShell,
-  Panel,
   SectionTitle,
   SelectField,
   Stat,
   useToast,
 } from "@/components/ui";
-import { cn } from "@/lib/utils";
 import { api, formatBytes } from "../api.ts";
-import { DeleteConfirm } from "../components/DeleteConfirm.tsx";
+import { destructiveButton } from "../components/DeleteConfirm.tsx";
 import { FileTree } from "../components/FileTree.tsx";
 import { selectionSummary } from "../selection.ts";
-import { sourceModelUrl } from "../source.ts";
+import { sourceModelUrl, sourceVendor } from "../source.ts";
 import type {
   ArtifactDetail,
   ArtifactStorageStats,
@@ -65,82 +77,6 @@ type SortOption =
   | "size:desc"
   | "size:asc";
 
-const providers: Array<{ value: Provider; label: string }> = [
-  { value: "huggingface", label: "Hugging Face Hub" },
-  { value: "modelscope-cn", label: "ModelScope CN" },
-  { value: "modelscope-ai", label: "ModelScope AI" },
-  { value: "github-release", label: "GitHub Releases" },
-  { value: "kaggle", label: "Kaggle Models" },
-  { value: "http", label: "Generic HTTP" },
-  { value: "filesystem", label: "Filesystem import" },
-];
-
-function providerLabel(provider: Provider): string {
-  return providers.find((item) => item.value === provider)?.label ?? provider;
-}
-
-const providerLogos: Partial<Record<Provider, { hex: string; path: string }>> =
-  {
-    huggingface: siHuggingface,
-    "modelscope-cn": siModelscope,
-    "modelscope-ai": siModelscope,
-    "github-release": siGithub,
-    kaggle: siKaggle,
-  };
-
-const logoFrame =
-  "grid size-7 shrink-0 place-items-center rounded-lg border border-border bg-background p-[5px] [&_svg]:size-full";
-
-function SourceLogo({ provider }: { provider: Provider }) {
-  const logo = providerLogos[provider];
-  if (logo) {
-    return (
-      <span
-        className={logoFrame}
-        style={{ color: `#${logo.hex}` }}
-        aria-hidden="true"
-      >
-        <svg viewBox="0 0 24 24">
-          <path fill="currentColor" d={logo.path} />
-        </svg>
-      </span>
-    );
-  }
-  if (provider === "http") {
-    return (
-      <span className={cn(logoFrame, "text-primary")} aria-hidden="true">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <circle cx="12" cy="12" r="8" />
-          <path d="M4 12h16M12 4c2.2 2.3 3.3 5 3.3 8S14.2 17.7 12 20c-2.2-2.3-3.3-5-3.3-8S9.8 6.3 12 4Z" />
-        </svg>
-      </span>
-    );
-  }
-  return (
-    <span className={cn(logoFrame, "text-primary")} aria-hidden="true">
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      >
-        <path d="M4 7.5h6l1.8 2H20v8.5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7.5Z" />
-        <path d="M4 10h16" />
-      </svg>
-    </span>
-  );
-}
-
-const sourceOptions: Array<{ value: Provider | ""; label: string }> = [
-  { value: "", label: "All sources" },
-  ...providers,
-];
-
 const sortOptions: Array<{ value: SortOption; label: string }> = [
   { value: "created:desc", label: "Newest first" },
   { value: "created:asc", label: "Oldest first" },
@@ -152,7 +88,11 @@ const sortOptions: Array<{ value: SortOption; label: string }> = [
 
 function ImmutableBadge() {
   return (
-    <AnimatedBadge status="success" icon={<Gem />}>
+    <AnimatedBadge
+      status="neutral"
+      size="sm"
+      icon={<Gem className="size-3.5" />}
+    >
       Immutable
     </AnimatedBadge>
   );
@@ -257,17 +197,20 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
     return `/artifacts/${encodeURIComponent(id)}${searchParams.size ? `?${searchParams}` : ""}`;
   }
   const [items, setItems] = useState<ArtifactSummary[]>([]);
+  const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const { notify } = useToast();
-  const reduce = useReducedMotion();
   const [shownArtifactId, setShownArtifactId] = useState(artifactId);
   const [deletingArtifactId, setDeletingArtifactId] = useState<string>();
   const [artifactDetail, setArtifactDetail] = useState<ArtifactDetail>();
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const aliasField = useRef<HTMLInputElement>(null);
+  const editAlias = useRef(false);
   const [aliasInput, setAliasInput] = useState("");
+  const [aliasError, setAliasError] = useState("");
   const [savingAlias, setSavingAlias] = useState(false);
   const [storageStats, setStorageStats] = useState<ArtifactStorageStats>();
   const [storageStatsLoading, setStorageStatsLoading] = useState(false);
@@ -281,6 +224,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
         .then((result) => {
           if (!active) return;
           setItems(result.items);
+          setTotal(result.total);
           setHasMore(result.hasMore);
         })
         .catch((cause) => {
@@ -305,6 +249,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
     if (!artifactId) return;
     let active = true;
     setArtifactDetail(undefined);
+    setAliasError("");
     setDetailLoading(true);
     setDetailError("");
     setStorageStats(undefined);
@@ -338,6 +283,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
       );
       setItems((current) => [...current, ...result.items]);
       setHasMore(result.hasMore);
+      setTotal(result.total);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -363,6 +309,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
       setItems((current) =>
         current.filter((candidate) => candidate.artifactId !== item.artifactId),
       );
+      setTotal((current) => Math.max(0, current - 1));
       if (artifactId === item.artifactId) navigate(listPath);
       notify({
         status: "success",
@@ -381,7 +328,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
   async function saveAlias() {
     if (!artifactDetail) return;
     setSavingAlias(true);
-    setDetailError("");
+    setAliasError("");
     try {
       const alias = aliasInput.trim() || null;
       const summary = await api<ArtifactSummary>(
@@ -406,7 +353,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
         description: alias ?? summary.name,
       });
     } catch (cause) {
-      setDetailError(cause instanceof Error ? cause.message : String(cause));
+      setAliasError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSavingAlias(false);
     }
@@ -437,6 +384,14 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
     artifactDetail?.summary.artifactId === shownArtifactId
       ? artifactDetail
       : undefined;
+  useEffect(() => {
+    if (!artifactId) editAlias.current = false;
+    if (!detail || !editAlias.current || !aliasField.current) return;
+    aliasField.current.focus();
+    aliasField.current.select();
+    editAlias.current = false;
+  }, [detail, artifactId]);
+
   const closeDetail = useCallback(
     () => navigate(listPath),
     [navigate, listPath],
@@ -450,222 +405,61 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
   return (
     <PageShell>
       <PageHeader
-        eyebrow="Immutable storage"
         title="Artifacts"
-        description="Only fully verified artifacts atomically added to this shelf appear here."
+        count={loading || error ? undefined : total}
+        actions={
+          (query || provider || sort !== "created:desc") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                updateFilters({ q: "", provider: "", sort: "created:desc" })
+              }
+            >
+              Reset filters
+            </Button>
+          )
+        }
       />
-      <div className="relative z-20 mb-5 grid items-end gap-4 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[minmax(260px,1fr)_220px_220px]">
-        <Input
-          className="sm:col-span-2 lg:col-span-1"
-          aria-label="Search artifacts"
-          label="Search artifacts"
-          placeholder="Search name, model ID or revision…"
-          leftIcon={<Search />}
-          value={query}
-          onChange={(q) => updateFilters({ q })}
-        />
+      <FilterBar
+        label="Search artifacts"
+        placeholder="Search artifacts…"
+        query={query}
+        onChange={(q) => updateFilters({ q })}
+      >
         <SelectField
+          compact
           label="Source"
           value={provider}
           options={sourceOptions}
           onChange={(provider) => updateFilters({ provider })}
         />
         <SelectField
+          compact
+          contentClassName="left-auto"
           label="Sort"
           value={sort}
           options={sortOptions}
           onChange={(sort) => updateFilters({ sort })}
         />
-      </div>
-      <div className="mb-4 flex min-h-9 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span role="status">
-          {loading
-            ? "Updating artifacts…"
-            : `${items.length.toLocaleString()} artifacts shown${hasMore ? " · more available" : ""}`}
-        </span>
-        {(query || provider || sort !== "created:desc") && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              updateFilters({ q: "", provider: "", sort: "created:desc" })
-            }
-          >
-            Reset filters
-          </Button>
-        )}
-      </div>
+      </FilterBar>
       {error && <ErrorBox className="mb-4">{error}</ErrorBox>}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {items.map((item, index) => {
-          const sourceUrl = sourceModelUrl(
-            item.provider,
-            item.sourceId,
-            item.resolvedRevision,
-          );
-          const command = addCommand(item);
-          const title = item.alias ?? item.name;
-          return (
-            <motion.article
-              key={item.artifactId}
-              layout={reduce ? false : "position"}
-              initial={reduce ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: 0.35,
-                delay: Math.min(index, 8) * 0.03,
-                ease: [0.16, 1, 0.3, 1],
-              }}
-              className="flex min-h-full min-w-0 flex-col rounded-2xl border border-border bg-card p-5 shadow-(--surface-shadow) transition-colors hover:border-border-strong"
-            >
-              <div className="flex min-w-0 items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
-                  <SourceLogo provider={item.provider} />
-                  <span className="min-w-0 [overflow-wrap:anywhere]">
-                    {providerLabel(item.provider)}
-                  </span>
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                  <Gem className="size-3.5" aria-hidden /> Immutable
-                </span>
-              </div>
-              <div className="mt-4 min-w-0">
-                <h2 className="text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">
-                  <Link
-                    to={detailPath(item.artifactId)}
-                    className="rounded-sm transition-colors hover:text-primary"
-                  >
-                    {title}
-                  </Link>
-                </h2>
-                {item.alias && (
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-                    {item.name}
-                  </p>
-                )}
-                {sourceUrl ? (
-                  <a
-                    className="mt-1.5 inline-flex min-h-6 max-w-full items-start gap-1 text-[13px] leading-relaxed text-muted-foreground transition-colors hover:text-foreground hover:underline"
-                    href={sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span className="min-w-0 [overflow-wrap:anywhere]">
-                      {item.sourceId}
-                    </span>
-                    <ExternalLink
-                      className="mt-1 size-3 shrink-0"
-                      aria-hidden
-                    />
-                  </a>
-                ) : (
-                  <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-                    {item.sourceId}
-                  </p>
-                )}
-              </div>
-              <dl className="my-5 grid grid-cols-2 gap-4">
-                <div className="grid min-w-0 gap-1">
-                  <dt className="text-xs text-muted-foreground">Size</dt>
-                  <dd className="text-xl font-semibold tracking-tight tabular-nums">
-                    {formatBytes(item.totalSize)}
-                  </dd>
-                </div>
-                <div className="grid min-w-0 gap-1">
-                  <dt className="text-xs text-muted-foreground">Files</dt>
-                  <dd className="text-xl font-semibold tracking-tight tabular-nums">
-                    {item.fileCount.toLocaleString()}
-                  </dd>
-                </div>
-              </dl>
-              <dl className="grid flex-1 content-start gap-3">
-                <CardFact label="Revision">
-                  <span className="[overflow-wrap:anywhere]">
-                    {item.version}
-                  </span>
-                  <code className="mt-1 block font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                    {item.resolvedRevision}
-                  </code>
-                </CardFact>
-                <CardFact label="Selection">
-                  <span className="[overflow-wrap:anywhere]">
-                    {selectionSummary(item.selectedPaths)}
-                  </span>
-                </CardFact>
-                <CardFact label="Added">
-                  <time
-                    dateTime={item.createdAt}
-                    title={new Date(item.createdAt).toLocaleString()}
-                  >
-                    {new Date(item.createdAt).toLocaleDateString(undefined, {
-                      year: "numeric",
-                      month: "short",
-                      day: "numeric",
-                    })}
-                  </time>
-                </CardFact>
-              </dl>
-              <div className="mt-5 grid gap-3">
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    className="flex-1"
-                    onClick={() => navigate(detailPath(item.artifactId))}
-                  >
-                    <Eye className="size-4" aria-hidden /> View details
-                  </Button>
-                  {canManage && (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`${item.alias ? "Change" : "Set"} alias for ${title}`}
-                        title={item.alias ? "Change alias" : "Set alias"}
-                        onClick={() => navigate(detailPath(item.artifactId))}
-                      >
-                        <Tag className="size-4" aria-hidden />
-                      </Button>
-                      <DeleteConfirm
-                        triggerLabel={`Delete ${title}`}
-                        triggerIcon={<Trash2 className="size-4" aria-hidden />}
-                        triggerSize="icon"
-                        title={`Delete ${item.name}?`}
-                        description={`Its manifest and all ${item.fileCount.toLocaleString()} files will be permanently removed. Logical size: ${formatBytes(item.totalSize)}. Because immutable files may be hardlinked across artifacts, the physical space released can be smaller.`}
-                        confirmLabel="Delete artifact"
-                        disabled={deletingArtifactId === item.artifactId}
-                        onConfirm={() => deleteArtifact(item)}
-                      />
-                    </>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <CopyButton
-                    variant="ghost"
-                    size="sm"
-                    className="min-w-0 px-2 [&>span]:gap-1.5"
-                    value={command}
-                    aria-label={`Copy modelshelf add command for ${item.name}`}
-                    onCopyError={copyFailed}
-                    icon={<Copy className="size-3.5" aria-hidden />}
-                  >
-                    CLI command
-                  </CopyButton>
-                  <CopyButton
-                    variant="ghost"
-                    size="sm"
-                    className="min-w-0 px-2 [&>span]:gap-1.5"
-                    value={modelConfig(item)}
-                    title="Copy this model entry, pinned to the resolved revision"
-                    onCopyError={copyFailed}
-                    icon={<Copy className="size-3.5" aria-hidden />}
-                  >
-                    Model config
-                  </CopyButton>
-                </div>
-              </div>
-            </motion.article>
-          );
-        })}
+      <div className="grid gap-4 sm:auto-rows-fr sm:grid-cols-2 lg:grid-cols-3">
+        {items.map((item) => (
+          <ArtifactCard
+            key={item.artifactId}
+            item={item}
+            path={detailPath(item.artifactId)}
+            canManage={canManage}
+            deleting={deletingArtifactId === item.artifactId}
+            onOpen={() => {
+              editAlias.current = true;
+              navigate(detailPath(item.artifactId));
+            }}
+            onDelete={() => deleteArtifact(item)}
+            onCopyError={copyFailed}
+          />
+        ))}
       </div>
       {loading && items.length === 0 && (
         <Loading className="py-16">Loading artifacts…</Loading>
@@ -708,12 +502,11 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
           <div className="flex max-h-[calc(100dvh-6rem)] flex-col">
             <header className="flex items-start justify-between gap-3 border-b border-border px-4.5 pb-4.5 pt-5 sm:gap-6 sm:px-6">
               <div className="min-w-0">
-                <Eyebrow>Artifact details</Eyebrow>
-                <h2 className="text-xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-2xl">
+                <h2 className="text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-xl">
                   {detail?.summary.alias ?? detail?.summary.name ?? "Artifact"}
                 </h2>
                 {detail?.summary.alias && (
-                  <p className="mt-1 text-[13px] text-muted-foreground">
+                  <p className="mt-1 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
                     {detail.summary.name}
                   </p>
                 )}
@@ -741,37 +534,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
               {detailError && <ErrorBox>{detailError}</ErrorBox>}
               {detail && (
                 <>
-                  {canManage && (
-                    <Panel className="grid items-end gap-4 rounded-3xl p-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,0.9fr)]">
-                      <SectionTitle
-                        icon={<Tag />}
-                        title="Alias"
-                        description="A unique, mutable label for this immutable artifact. It does not change its identity or storage path."
-                      />
-                      <div className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                        <Input
-                          aria-label="Artifact alias"
-                          value={aliasInput}
-                          maxLength={128}
-                          placeholder="Optional artifact alias"
-                          onChange={setAliasInput}
-                        />
-                        <StatefulButton
-                          state={savingAlias ? "loading" : "idle"}
-                          loadingText="Saving…"
-                          disabled={
-                            aliasInput.trim() === (detail.summary.alias ?? "")
-                          }
-                          onClick={() => void saveAlias()}
-                        >
-                          {detail.summary.alias && !aliasInput.trim()
-                            ? "Remove alias"
-                            : "Save alias"}
-                        </StatefulButton>
-                      </div>
-                    </Panel>
-                  )}
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
                     <MetaTile label="Source">
                       {sourceModelUrl(
                         detail.summary.provider,
@@ -779,7 +542,7 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
                         detail.summary.resolvedRevision,
                       ) ? (
                         <a
-                          className="inline-flex items-center gap-1 transition-colors hover:text-primary"
+                          className="inline-flex max-w-full items-center gap-1 text-primary hover:underline"
                           href={sourceModelUrl(
                             detail.summary.provider,
                             detail.summary.sourceId,
@@ -802,34 +565,85 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
                     <MetaTile label="Selection">
                       {selectionSummary(detail.summary.selectedPaths)}
                     </MetaTile>
+                    <MetaTile label="Requested revision" mono>
+                      {detail.summary.requestedRevision}
+                    </MetaTile>
                     <MetaTile label="Resolved revision" mono>
                       {detail.summary.resolvedRevision}
                     </MetaTile>
                     <MetaTile label="Content">
-                      {detail.summary.fileCount.toLocaleString()} files ·{" "}
+                      {detail.summary.fileCount.toLocaleString()}{" "}
+                      {detail.summary.fileCount === 1 ? "file" : "files"} ·{" "}
                       {formatBytes(detail.summary.totalSize)}
-                    </MetaTile>
-                    <MetaTile label="Content SHA-256" mono>
-                      {detail.manifest.contentSha256}
                     </MetaTile>
                     <MetaTile label="Added to shelf">
                       {new Date(detail.summary.createdAt).toLocaleString()}
                     </MetaTile>
-                    {detail.summary.selectionDigest && (
-                      <MetaTile label="Selection digest" mono wide>
-                        {detail.summary.selectionDigest}
-                      </MetaTile>
-                    )}
-                    <MetaTile label="Storage path" mono wide>
-                      {detail.summary.relativePath}
-                    </MetaTile>
                   </div>
+                  <details className="border-y border-border py-1">
+                    <summary className="cursor-pointer py-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+                      Checksums and storage path
+                    </summary>
+                    <div className="grid min-w-0 gap-3 pb-3 pt-2">
+                      <MetaTile label="Content SHA-256" mono>
+                        {detail.manifest.contentSha256}
+                      </MetaTile>
+                      {detail.summary.selectionDigest && (
+                        <MetaTile label="Selection digest" mono>
+                          {detail.summary.selectionDigest}
+                        </MetaTile>
+                      )}
+                      <MetaTile label="Storage path" mono>
+                        {detail.summary.relativePath}
+                      </MetaTile>
+                    </div>
+                  </details>
+                  <FileTree files={detail.manifest.files} />
                   {canManage && (
-                    <Panel className="grid gap-3 rounded-3xl p-4">
+                    <section className="grid items-end gap-3 border-t border-border pt-4 md:grid-cols-[minmax(0,1fr)_minmax(280px,1fr)]">
+                      <SectionTitle
+                        icon={<Tag />}
+                        title="Alias"
+                        description="Changing the alias keeps the original ID and storage path."
+                      />
+                      <div className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+                        <Input
+                          ref={aliasField}
+                          aria-label="Artifact alias"
+                          value={aliasInput}
+                          maxLength={128}
+                          placeholder="Optional artifact alias"
+                          onChange={(value) => {
+                            setAliasInput(value);
+                            setAliasError("");
+                          }}
+                        />
+                        <StatefulButton
+                          state={savingAlias ? "loading" : "idle"}
+                          loadingText="Saving…"
+                          disabled={
+                            aliasInput.trim() === (detail.summary.alias ?? "")
+                          }
+                          onClick={() => void saveAlias()}
+                        >
+                          {detail.summary.alias && !aliasInput.trim()
+                            ? "Remove alias"
+                            : "Save alias"}
+                        </StatefulButton>
+                      </div>
+                      {aliasError && (
+                        <ErrorBox className="md:col-span-2">
+                          {aliasError}
+                        </ErrorBox>
+                      )}
+                    </section>
+                  )}
+                  {canManage && (
+                    <section className="grid gap-3 border-t border-border pt-4">
                       <SectionTitle
                         icon={<HardDrive />}
                         title="Disk usage"
-                        description="Calculated on demand from file allocation and hardlink metadata. This scan may wake sleeping disks."
+                        description="Scanning files and hardlinks may wake sleeping disks."
                         action={
                           <StatefulButton
                             variant="outline"
@@ -887,9 +701,8 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
                           </p>
                         </>
                       )}
-                    </Panel>
+                    </section>
                   )}
-                  <FileTree files={detail.manifest.files} />
                 </>
               )}
             </div>
@@ -900,11 +713,265 @@ export function ArtifactsPage({ canManage = false }: { canManage?: boolean }) {
   );
 }
 
-function CardFact({ label, children }: { label: string; children: ReactNode }) {
+function ArtifactCard({
+  item,
+  path,
+  canManage,
+  deleting,
+  onOpen,
+  onDelete,
+  onCopyError,
+}: {
+  item: ArtifactSummary;
+  path: string;
+  canManage: boolean;
+  deleting: boolean;
+  onOpen: () => void;
+  onDelete: () => Promise<boolean>;
+  onCopyError: (message: string) => void;
+}) {
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [menuSide, setMenuSide] = useState<"top" | "bottom">("bottom");
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
+  const cancelTrigger = useRef<HTMLButtonElement>(null);
+  const actionsPanel = useRef<HTMLDivElement>(null);
+  const wasConfirmingDelete = useRef(false);
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const frame = requestAnimationFrame(() =>
+      actionsPanel.current
+        ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
+        ?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [actionsOpen]);
+  useLayoutEffect(() => {
+    if (actionsOpen) {
+      if (confirmingDelete) cancelTrigger.current?.focus();
+      else if (wasConfirmingDelete.current) deleteTrigger.current?.focus();
+    }
+    wasConfirmingDelete.current = confirmingDelete;
+  }, [actionsOpen, confirmingDelete]);
+  function cancelDelete() {
+    setConfirmingDelete(false);
+  }
+  const title = item.alias ?? item.name;
+  const vendor = sourceVendor(item.provider, item.sourceId);
+  const platform =
+    item.provider === "huggingface"
+      ? "Hugging Face"
+      : item.provider === "github-release"
+        ? "GitHub"
+        : providerLabel(item.provider);
+  const sourceUrl = sourceModelUrl(
+    item.provider,
+    item.sourceId,
+    item.resolvedRevision,
+  );
+  const headingId = `artifact-card-${item.artifactId}`;
+
   return (
-    <div className="grid min-w-0 grid-cols-[72px_minmax(0,1fr)] items-baseline gap-3">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-[13px] leading-relaxed">{children}</dd>
-    </div>
+    <article
+      aria-labelledby={headingId}
+      className="relative grid min-w-0 grid-rows-[1fr_auto] gap-4 rounded-xl border border-border bg-card p-4 sm:p-5 transition-colors hover:border-border-strong has-[:focus-visible]:border-border-strong"
+    >
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <h2
+          id={headingId}
+          className="min-w-0 text-base font-semibold leading-6 tracking-tight [overflow-wrap:anywhere] [text-wrap:initial]"
+        >
+          <Link
+            to={path}
+            title={item.alias ? `${title} · ${item.name}` : title}
+            className="block transition-colors after:absolute after:inset-0 after:rounded-xl hover:text-primary focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
+          >
+            <span className="line-clamp-2">{title}</span>
+          </Link>
+        </h2>
+        <Popover
+          className="-mr-2 -mt-1.5 shrink-0 [@media(pointer:coarse)]:-mt-2.5"
+          side={menuSide}
+          open={actionsOpen}
+          onOpenChange={(open) => {
+            if (deleting) return;
+            if (open && menuTrigger.current) {
+              const { top, bottom } =
+                menuTrigger.current.getBoundingClientRect();
+              setMenuSide(
+                window.innerHeight - bottom < 264 && top > 264
+                  ? "top"
+                  : "bottom",
+              );
+            }
+            setActionsOpen(open);
+            if (!open) setConfirmingDelete(false);
+          }}
+          align="end"
+          sideOffset={8}
+        >
+          <PopoverTrigger>
+            <Button
+              variant="ghost"
+              size="icon"
+              ref={menuTrigger}
+              aria-label={`More actions for ${title}`}
+            >
+              <MoreHorizontal className="size-4" aria-hidden />
+            </Button>
+          </PopoverTrigger>
+          {actionsOpen && (
+            <PopoverContent
+              className={
+                confirmingDelete
+                  ? "w-72 rounded-2xl border border-border-strong p-2"
+                  : "w-56 rounded-2xl border border-border-strong p-1"
+              }
+            >
+              {confirmingDelete ? (
+                <div
+                  ref={actionsPanel}
+                  className="grid gap-4 p-2"
+                  role="group"
+                  aria-label={`Delete ${item.name}?`}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (!deleting) cancelDelete();
+                    }
+                  }}
+                >
+                  <div className="grid gap-2">
+                    <h3 className="text-sm font-semibold [overflow-wrap:anywhere]">
+                      Delete {item.name}?
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Its manifest and all {item.fileCount.toLocaleString()}{" "}
+                      files will be permanently removed. Logical size:{" "}
+                      {formatBytes(item.totalSize)}. Shared files may reduce the
+                      physical space released.
+                    </p>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      ref={cancelTrigger}
+                      variant="outline"
+                      size="sm"
+                      disabled={deleting}
+                      onClick={cancelDelete}
+                    >
+                      Cancel
+                    </Button>
+                    <StatefulButton
+                      size="sm"
+                      className={destructiveButton}
+                      state={deleting ? "loading" : "idle"}
+                      loadingText="Deleting…"
+                      onClick={async () => {
+                        if (await onDelete()) setActionsOpen(false);
+                      }}
+                    >
+                      Delete artifact
+                    </StatefulButton>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  ref={actionsPanel}
+                  className="grid gap-1 p-1"
+                  role="group"
+                  aria-label={`Actions for ${title}`}
+                >
+                  <CopyButton
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start [&>span]:flex-row-reverse [&>span]:gap-1.5"
+                    value={addCommand(item)}
+                    onCopyError={onCopyError}
+                    icon={<Terminal className="size-3.5" aria-hidden />}
+                  >
+                    Copy CLI command
+                  </CopyButton>
+                  <CopyButton
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start [&>span]:flex-row-reverse [&>span]:gap-1.5"
+                    value={modelConfig(item)}
+                    onCopyError={onCopyError}
+                    icon={<Copy className="size-3.5" aria-hidden />}
+                  >
+                    Copy model config
+                  </CopyButton>
+                  {canManage && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start"
+                        onClick={() => {
+                          setActionsOpen(false);
+                          onOpen();
+                        }}
+                      >
+                        <Tag className="size-3.5" aria-hidden />
+                        {item.alias ? "Change alias" : "Set alias"}
+                      </Button>
+                      <Button
+                        ref={deleteTrigger}
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start text-destructive hover:text-destructive"
+                        onClick={() => setConfirmingDelete(true)}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden />
+                        Delete artifact
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
+            </PopoverContent>
+          )}
+        </Popover>
+      </div>
+      <div className="flex min-w-0 items-center justify-between gap-2 text-[13px] leading-5">
+        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+          <SourceLogo provider={item.provider} />
+          {vendor && (
+            <>
+              <span
+                className="max-w-[45%] shrink-0 truncate font-medium text-foreground"
+                title={vendor}
+              >
+                <span className="sr-only">Vendor </span>
+                {vendor}
+              </span>
+              <span aria-hidden>·</span>
+            </>
+          )}
+          {sourceUrl ? (
+            <a
+              href={sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+              title={item.sourceId}
+              aria-label={`${providerLabel(item.provider)} · ${item.sourceId} (opens in new tab)`}
+              className="relative -my-1 truncate py-1 hover:text-primary hover:underline"
+            >
+              {platform}
+            </a>
+          ) : (
+            <span className="truncate" title={item.sourceId}>
+              {platform}
+            </span>
+          )}
+        </span>
+        <span className="shrink-0 font-medium tabular-nums text-muted-foreground">
+          {formatBytes(item.totalSize)}
+        </span>
+      </div>
+    </article>
   );
 }

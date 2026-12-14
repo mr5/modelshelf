@@ -47,7 +47,7 @@ function headingId(value: string) {
 }
 
 function renderMarkdown(markdown: string) {
-  const headings: Array<{ id: string; title: string }> = [];
+  const headings: Array<{ id: string; title: string; depth: number }> = [];
   const usedIds = new Map<string, number>();
   const blocks: Array<{
     code: string;
@@ -60,7 +60,8 @@ function renderMarkdown(markdown: string) {
     const count = usedIds.get(base) ?? 0;
     usedIds.set(base, count + 1);
     const id = count ? `${base}-${count}` : base;
-    if (depth === 2) headings.push({ id, title: text.replace(/[*_`]/g, "") });
+    if (depth === 2 || depth === 3)
+      headings.push({ id, depth, title: text.replace(/[*_`]/g, "") });
     return `<h${depth} id="${id}">${content}</h${depth}>`;
   };
   renderer.code = ({ text, lang }) => {
@@ -79,9 +80,20 @@ function renderMarkdown(markdown: string) {
   return { html: DOMPurify.sanitize(rendered), blocks, headings };
 }
 
+function focusSection(id: string) {
+  requestAnimationFrame(() => {
+    const target = document.getElementById(id);
+    target?.setAttribute("tabindex", "-1");
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView();
+  });
+}
+
 export function IntegrationPage() {
   const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [activeSection, setActiveSection] = useState("");
   const rendered = useMemo(
     () => (markdown ? renderMarkdown(markdown) : null),
     [markdown],
@@ -96,7 +108,14 @@ export function IntegrationPage() {
         articleRef.current?.querySelectorAll("[data-code-block]") ?? [],
       ),
     );
-    if (window.location.hash) {
+  }, [rendered]);
+
+  useEffect(() => {
+    if (
+      rendered &&
+      codeTargets.length === rendered.blocks.length &&
+      window.location.hash
+    ) {
       try {
         document
           .getElementById(decodeURIComponent(window.location.hash.slice(1)))
@@ -105,6 +124,36 @@ export function IntegrationPage() {
         /* A malformed fragment does not prevent reading the guide. */
       }
     }
+  }, [rendered, codeTargets.length]);
+
+  useEffect(() => {
+    if (!rendered) return;
+    const sections = Array.from(
+      articleRef.current?.querySelectorAll("h2, h3") ?? [],
+    );
+    const update = () => {
+      const offset =
+        document.querySelector("header")?.getBoundingClientRect().bottom ?? 64;
+      let current: Element | undefined;
+      for (const section of sections) {
+        if (section.getBoundingClientRect().top > offset + 64) break;
+        current = section;
+      }
+      if (
+        window.scrollY > 0 &&
+        window.scrollY + window.innerHeight >=
+          document.documentElement.scrollHeight - 1
+      )
+        current = sections.at(-1);
+      setActiveSection(current?.id ?? "");
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
   }, [rendered]);
 
   useEffect(() => {
@@ -130,27 +179,39 @@ export function IntegrationPage() {
         setError(cause instanceof Error ? cause.message : String(cause));
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
   return (
     <PageShell className="scroll-smooth">
       <PageHeader
-        eyebrow="Consume the shelf"
         title="Integration"
         actions={
           <ButtonLink
-            variant="outline"
+            variant="secondary"
+            size="sm"
+            aria-label="Open Markdown for agents"
             href="/integration.md"
             target="_blank"
             rel="noreferrer"
           >
-            For agents · Markdown
+            Markdown
             <ArrowUpRight className="size-4" aria-hidden />
           </ButtonLink>
         }
       />
       {error && (
-        <ErrorBox>Could not load integration documentation: {error}</ErrorBox>
+        <ErrorBox>
+          Could not load integration documentation: {error}{" "}
+          <button
+            className="font-medium underline"
+            onClick={() => {
+              setError("");
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Retry
+          </button>
+        </ErrorBox>
       )}
       {!error && !markdown && (
         <Panel className="p-6">
@@ -160,28 +221,45 @@ export function IntegrationPage() {
         </Panel>
       )}
       {rendered && (
-        <div className="grid min-w-0 items-start gap-8 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-12">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-12">
           {rendered.headings.length > 0 && (
             <aside
-              className="rounded-2xl border border-border bg-card p-4 lg:sticky lg:top-24"
+              className="min-w-0 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto"
               aria-label="On this page"
             >
-              <p className="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-2 hidden px-3 text-xs font-medium text-muted-foreground lg:block">
                 On this page
               </p>
-              <ul className="grid gap-1">
+              <label className="flex items-center gap-3 text-sm text-muted-foreground lg:hidden">
+                On this page
+                <select
+                  className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-card px-2 text-foreground"
+                  value={activeSection}
+                  onChange={(event) => {
+                    const id = event.target.value;
+                    window.location.hash = id;
+                    if (id) focusSection(id);
+                    else window.scrollTo(0, 0);
+                  }}
+                >
+                  <option value="">Overview</option>
+                  {rendered.headings.map((heading) => (
+                    <option key={heading.id} value={heading.id}>
+                      {heading.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <ul className="hidden gap-0.5 lg:grid">
                 {rendered.headings.map((heading) => (
                   <li key={heading.id}>
                     <a
-                      className="flex min-h-11 items-center rounded-lg px-2 py-2 text-sm leading-relaxed text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
+                      aria-current={
+                        activeSection === heading.id ? "location" : undefined
+                      }
+                      className={`flex min-h-9 items-center rounded-lg px-3 py-1.5 text-sm leading-5 transition-colors hover:bg-muted hover:text-primary aria-[current]:bg-primary/8 aria-[current]:text-primary ${heading.depth === 2 ? "font-semibold" : "pl-6 text-muted-foreground"}`}
                       href={`#${heading.id}`}
-                      onClick={() => {
-                        requestAnimationFrame(() => {
-                          const target = document.getElementById(heading.id);
-                          target?.setAttribute("tabindex", "-1");
-                          target?.focus({ preventScroll: true });
-                        });
-                      }}
+                      onClick={() => focusSection(heading.id)}
                     >
                       {heading.title}
                     </a>
@@ -206,8 +284,10 @@ export function IntegrationPage() {
             block &&
             createPortal(
               <CodeBlock
+                className="rounded-xl border border-border bg-card"
                 code={block.code}
                 language={block.language}
+                wrap
                 showLineNumbers={false}
                 maxHeight={480}
                 onCopy={() => writeClipboard(block.code)}

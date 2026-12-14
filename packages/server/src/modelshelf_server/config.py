@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     admin_password_hash: str | None = None
     write_tokens: Annotated[tuple[str, ...], NoDecode] = ()
     session_secret: str = Field(default_factory=lambda: secrets.token_urlsafe(32), min_length=32)
-    session_ttl_seconds: int = 12 * 60 * 60
+    session_ttl_seconds: int = 30 * 24 * 60 * 60
     session_cookie_secure: bool = False
     public_artifacts: bool = True
     max_concurrent_downloads: int = Field(default=2, ge=1, le=16)

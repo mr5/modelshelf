@@ -371,7 +371,9 @@ def test_artifacts_are_public_by_default_and_can_require_authentication(tmp_path
             ).status_code
             == 200
         )
-        assert client.post("/api/v1/auth/login", json={"password": "secret"}).status_code == 200
+        login = client.post("/api/v1/auth/login", json={"password": "secret"})
+        assert login.status_code == 200
+        assert "Max-Age=2592000" in login.headers["set-cookie"].split("; ")
         assert client.get("/api/v1/artifacts").status_code == 200
 
 

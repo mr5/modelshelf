@@ -6,7 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/motion/button/base";
 import { StatefulButton } from "@/components/motion/button/stateful";
 import {
@@ -18,12 +18,9 @@ import {
   CheckRow,
   ErrorBox,
   Eyebrow,
-  Inset,
   labelText,
   Loading,
   MetaTile,
-  Notice,
-  Panel,
   ProgressBar,
   StatusBadge,
 } from "@/components/ui";
@@ -33,6 +30,7 @@ import { FileTree } from "../components/FileTree.tsx";
 import { DeleteConfirm } from "../components/DeleteConfirm.tsx";
 import { ResumeControl } from "../components/ResumeControl.tsx";
 import { ScheduleControl } from "../components/ScheduleControl.tsx";
+import { providerLabel } from "../components/SourceLogo.tsx";
 import { sourceModelUrl } from "../source.ts";
 import {
   taskStepProgress,
@@ -232,20 +230,9 @@ function TaskDetail({
     task.status === "cancelled";
   const activity = taskStepProgress(task);
   const isVerificationActivity = activity.step === "verifying";
-  const eta =
-    task.status === "scheduled" && task.scheduledAt
-      ? `Starts ${new Date(task.scheduledAt).toLocaleString()}`
-      : task.status === "paused"
-        ? "Paused"
-        : task.status === "completed" || task.status === "awaiting_confirmation"
-          ? "Done"
-          : task.status === "failed" || task.status === "cancelled"
-            ? "—"
-            : formatDuration(
-                isVerificationActivity
-                  ? task.verificationEtaSeconds
-                  : task.etaSeconds,
-              );
+  const eta = formatDuration(
+    isVerificationActivity ? task.verificationEtaSeconds : task.etaSeconds,
+  );
   const steps = taskSteps(task);
   const route =
     task.mirrorUrl || task.disableMirror || task.disableProxy
@@ -267,7 +254,7 @@ function TaskDetail({
     <ModalFrame
       title={task.sourceId}
       titleUrl={sourceUrl}
-      eyebrow={task.provider}
+      eyebrow={providerLabel(task.provider)}
       status={task.status}
       statusLabel={
         task.status === "downloading" && activity.step === "processing"
@@ -354,7 +341,27 @@ function TaskDetail({
     >
       <TaskSteps steps={steps} />
 
-      <Panel className="grid gap-3 rounded-3xl p-4.5">
+      {error && <ErrorBox>{error}</ErrorBox>}
+      {task.error && <ErrorBox>{task.error}</ErrorBox>}
+      {task.status === "failed" && (
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          Retry keeps the same revision and reuses downloaded data. Deleting
+          this task removes the data.
+        </p>
+      )}
+      {task.artifactId && (
+        <Link
+          className="flex items-center justify-between gap-3 rounded-xl bg-primary/8 px-4 py-3 text-sm font-medium text-primary hover:bg-primary/12"
+          to={`/artifacts/${encodeURIComponent(task.artifactId)}`}
+        >
+          View published artifact
+          <code className="truncate text-xs" title={task.artifactId}>
+            {task.artifactId}
+          </code>
+        </Link>
+      )}
+
+      <section className="grid grid-cols-1 gap-3 rounded-xl bg-background p-4">
         <div className="grid gap-1 sm:flex sm:items-baseline sm:justify-between sm:gap-4">
           <span className={labelText}>{activity.label}</span>
           <strong className="text-lg font-semibold tracking-tight">
@@ -385,10 +392,9 @@ function TaskDetail({
             a reliable percentage or ETA for this stage.
           </p>
         )}
-        {(activity.step === "downloading" ||
-          activity.step === "verifying" ||
-          task.status === "completed") && (
-          <div className="grid gap-2.5 sm:grid-cols-3">
+        {((task.status === "downloading" && activity.step === "downloading") ||
+          task.status === "verifying") && (
+          <div className="grid gap-2 border-t border-border pt-3 sm:grid-cols-3">
             <Metric
               label={
                 isVerificationActivity ? "Verification speed" : "Instant speed"
@@ -414,9 +420,9 @@ function TaskDetail({
             <Metric label="ETA" value={eta} />
           </div>
         )}
-      </Panel>
+      </section>
 
-      <section className="grid gap-2.5 sm:grid-cols-2">
+      <section className="grid grid-cols-1 gap-x-6 gap-y-4 py-1 sm:grid-cols-2">
         <Detail
           label="Requested revision"
           value={task.requestedRevision}
@@ -427,6 +433,14 @@ function TaskDetail({
           value={task.resolvedRevision ?? "Pending resolution"}
           mono
         />
+        {task.status !== "downloading" &&
+          task.status !== "verifying" &&
+          !!task.averageBytesPerSecond && (
+            <Detail
+              label="Average speed"
+              value={formatRate(task.averageBytesPerSecond)}
+            />
+          )}
         {task.artifactAlias && (
           <Detail label="Artifact alias" value={task.artifactAlias} />
         )}
@@ -436,12 +450,14 @@ function TaskDetail({
             value={formatBytes(task.artifactTotalBytes)}
           />
         )}
-        {task.totalBytes !== undefined && (
-          <Detail
-            label="Network transfer"
-            value={`${formatBytes(task.bytesDownloaded)} / ${formatBytes(task.totalBytes)}`}
-          />
-        )}
+        {task.totalBytes !== undefined &&
+          activity.step !== "downloading" &&
+          task.status !== "completed" && (
+            <Detail
+              label="Network transfer"
+              value={`${formatBytes(task.bytesDownloaded)} / ${formatBytes(task.totalBytes)}`}
+            />
+          )}
         {!!task.reusedBytes && (
           <Detail
             label="Reused from shelf"
@@ -486,20 +502,6 @@ function TaskDetail({
         />
       )}
 
-      {task.error && <ErrorBox>{task.error}</ErrorBox>}
-      {task.status === "failed" && (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Available downloaded data is retained. Retry continues using the
-          locked revision. Delete task permanently removes the retained data.
-        </p>
-      )}
-      {error && <ErrorBox>{error}</ErrorBox>}
-      {task.artifactId && (
-        <Notice tone="success">
-          <span className={labelText}>Published artifact</span>
-          <code className="break-all font-mono text-xs">{task.artifactId}</code>
-        </Notice>
-      )}
       {task.status === "awaiting_confirmation" && (
         <Confirmation task={task} onConfirmed={setTask} />
       )}
@@ -520,21 +522,19 @@ const stepTone: Record<
     text: "text-foreground",
   },
   active: {
-    marker: "border-primary bg-primary/10 text-primary ring-4 ring-primary/10",
+    marker: "border-primary bg-card text-primary",
     text: "text-primary",
   },
   paused: {
-    marker:
-      "border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400",
-    text: "text-amber-600 dark:text-amber-400",
+    marker: "border-amber-500 bg-card text-amber-700 dark:text-amber-400",
+    text: "text-amber-700 dark:text-amber-400",
   },
   waiting: {
-    marker:
-      "border-violet-500 bg-violet-500/10 text-violet-600 dark:text-violet-400",
+    marker: "border-violet-500 bg-card text-violet-600 dark:text-violet-400",
     text: "text-violet-600 dark:text-violet-400",
   },
   failed: {
-    marker: "border-destructive bg-destructive/10 text-destructive",
+    marker: "border-destructive bg-card text-destructive",
     text: "text-destructive",
   },
   cancelled: {
@@ -564,7 +564,7 @@ function TaskSteps({ steps }: { steps: TaskStepView[] }) {
             {index > 0 && (
               <span
                 aria-hidden
-                className="absolute right-1/2 top-3 h-0.5 w-full overflow-hidden bg-border"
+                className="absolute right-[calc(50%+13px)] top-3 h-0.5 w-[calc(100%-26px)] overflow-hidden bg-border"
               >
                 <span
                   className={cn(
@@ -589,7 +589,12 @@ function TaskSteps({ steps }: { steps: TaskStepView[] }) {
                 index + 1
               )}
             </span>
-            <span className="max-w-full px-0.5 text-center text-xs font-medium leading-relaxed [overflow-wrap:anywhere]">
+            <span
+              className={cn(
+                "max-w-full px-0.5 text-center text-xs font-medium leading-relaxed [overflow-wrap:anywhere]",
+                steps.length > 4 && "max-sm:sr-only",
+              )}
+            >
               {step.label}
             </span>
           </li>
@@ -622,8 +627,11 @@ function ModalFrame({
     <div className="flex max-h-[calc(100dvh-6rem)] flex-col">
       <header className="flex items-start justify-between gap-3 border-b border-border px-4.5 pb-4.5 pt-5 sm:gap-6 sm:px-6">
         <div className="min-w-0">
-          {eyebrow && <Eyebrow>{eyebrow}</Eyebrow>}
-          <h2 className="max-w-[650px] text-xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-2xl">
+          <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {eyebrow}
+            {status && <StatusBadge status={status} label={statusLabel} />}
+          </div>
+          <h2 className="max-w-[650px] text-lg font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] sm:text-xl">
             {titleUrl ? (
               <a
                 className="group transition-colors hover:text-primary"
@@ -644,11 +652,6 @@ function ModalFrame({
           </h2>
         </div>
         <div className="flex shrink-0 items-center gap-2.5">
-          {status && (
-            <span className="hidden sm:block">
-              <StatusBadge status={status} label={statusLabel} size="md" />
-            </span>
-          )}
           <Button
             variant="ghost"
             size="icon"
@@ -765,12 +768,12 @@ function Confirmation({
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <Inset className="grid gap-1 px-3.5 py-2.5">
+    <div className="flex items-baseline justify-between gap-1 sm:grid">
       <span className={labelText}>{label}</span>
       <strong className="whitespace-nowrap text-sm font-semibold tabular-nums">
         {value}
       </strong>
-    </Inset>
+    </div>
   );
 }
 

@@ -77,13 +77,13 @@ export function ThemePicker() {
       value={theme.preference}
       options={options}
       onChange={theme.setPreference}
-      className="w-11 shrink-0 sm:w-32 [&>span]:sr-only"
-      triggerClassName="h-11 justify-center px-2 sm:justify-between sm:px-3 [&>span:last-child]:hidden sm:[&>span:last-child]:inline-flex"
+      className="w-11 shrink-0 min-[900px]:w-32 [&>span]:sr-only"
+      triggerClassName="h-11 justify-center border-transparent bg-transparent px-2 text-muted-foreground min-[900px]:h-9 min-[900px]:min-h-9 min-[900px]:justify-between min-[900px]:px-3 [&>span:last-child]:hidden min-[900px]:[&>span:last-child]:inline-flex"
       contentClassName="left-auto min-w-40"
       triggerContent={
         <>
           <Icon className="size-4 shrink-0" aria-hidden />
-          <span className="sr-only sm:not-sr-only">
+          <span className="sr-only min-[900px]:not-sr-only">
             {options.find((option) => option.value === theme.preference)?.label}
           </span>
         </>

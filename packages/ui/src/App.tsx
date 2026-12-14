@@ -206,8 +206,8 @@ function Shell({
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur-xl">
-        <div className="mx-auto flex min-h-16 w-[min(1180px,calc(100%-32px))] flex-wrap items-center gap-x-2 sm:w-[min(1180px,calc(100%-48px))] sm:flex-nowrap sm:gap-6">
+      <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur-xl">
+        <div className="mx-auto flex min-h-16 w-[min(1180px,calc(100%-32px))] flex-wrap items-center gap-x-2 sm:w-[min(1180px,calc(100%-48px))] sm:flex-nowrap sm:gap-2 md:gap-4 lg:gap-6">
           <Link
             aria-label="ModelShelf home"
             className="mr-auto flex min-h-16 items-center gap-2.5 font-semibold tracking-tight sm:mr-0"
@@ -235,7 +235,7 @@ function Shell({
               onClick={() => void logout()}
             >
               <LogOut className="size-3.5" aria-hidden />
-              <span className="hidden sm:inline">Sign out</span>
+              <span className="hidden min-[900px]:inline">Sign out</span>
             </Button>
           ) : (
             <Button
@@ -246,7 +246,7 @@ function Shell({
               onClick={() => navigate("/login")}
             >
               <LogIn className="size-3.5" aria-hidden />
-              <span className="hidden sm:inline">Sign in</span>
+              <span className="hidden min-[900px]:inline">Sign in</span>
             </Button>
           )}
         </div>
@@ -282,11 +282,11 @@ function MainNav({
           <NavLink
             key={link.to}
             to={link.to}
-            className="block flex-1 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary sm:flex-none"
+            className="block flex-1 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:bg-primary/8 aria-[current=page]:text-primary sm:flex-none"
           >
-            <span className="flex min-h-11 items-center justify-center gap-2 px-2 sm:px-3.5">
+            <span className="flex min-h-11 items-center justify-center gap-2 px-2 sm:min-h-9 md:px-3.5 [@media(pointer:coarse)]:min-h-11">
               <link.icon
-                className="hidden size-4 min-[375px]:block"
+                className="hidden size-4 min-[375px]:block sm:hidden md:block"
                 aria-hidden
               />
               {link.label}

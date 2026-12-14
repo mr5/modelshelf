@@ -316,6 +316,7 @@ export function NewTaskPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!canSubmit) return;
     setBusy(true);
     setError("");
     try {
@@ -417,6 +418,13 @@ export function NewTaskPage() {
       : displayTransferSize <= availableStorage;
   const duplicate =
     estimateIsCurrent && !selectFiles ? estimate?.duplicate : undefined;
+  const canSubmit =
+    !busy &&
+    estimateIsCurrent &&
+    !duplicate?.taskId &&
+    duplicate?.kind !== "artifact" &&
+    storageSufficient !== false &&
+    (!selectFiles || validSelection);
   function toggleSelectedPaths(paths: string[], checked: boolean) {
     setSelectedPaths((current) => {
       const next = new Set(current);
@@ -564,19 +572,15 @@ export function NewTaskPage() {
   );
 
   return (
-    <PageShell narrow>
+    <PageShell narrow className="pt-3 sm:pt-5">
       <Link
-        className="mb-4 inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="mb-1 inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
         to="/tasks"
       >
         <ArrowLeft className="size-4" aria-hidden />
         Downloads
       </Link>
-      <PageHeader
-        eyebrow="New ingestion"
-        title="Download a model"
-        description="Choose a source and revision, then review availability and storage before starting."
-      />
+      <PageHeader title="Download a model" />
       {serverInfoError && (
         <ErrorBox className="mb-4">
           Could not load server network settings: {serverInfoError}
@@ -586,11 +590,7 @@ export function NewTaskPage() {
         className="grid min-w-0 grid-cols-1 gap-5"
         onSubmit={(event) => void submit(event)}
       >
-        <Panel className="relative z-10 grid gap-5 p-5 sm:p-7">
-          <SectionTitle
-            title="1. Choose your model"
-            description="Pin a revision to keep the published artifact reproducible."
-          />
+        <Panel className="relative z-10 grid grid-cols-1 items-start gap-4 p-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:gap-5 sm:p-6">
           <SelectField
             label="Source"
             value={provider}
@@ -606,7 +606,7 @@ export function NewTaskPage() {
               invalidateEstimate();
             }}
           />
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             {provider === "http" ? (
               <Input
                 label="URL"
@@ -646,16 +646,16 @@ export function NewTaskPage() {
                 {modelLookup === "loading" && "Searching this hub…"}
                 {modelLookup === "ready" &&
                   (modelOptions.length > 0
-                    ? `${modelOptions.length} matching models — select one or keep typing any ID.`
+                    ? `${modelOptions.length} matching ${modelOptions.length === 1 ? "model" : "models"} found.`
                     : "No matching models found. You can still enter an exact ID.")}
                 {modelLookup === "error" &&
                   `Search unavailable: ${modelLookupError}. You can still enter an exact ID.`}
                 {modelLookup === "idle" &&
-                  "Type at least 2 characters to search this hub, or enter an exact model ID."}
+                  "Type at least 2 characters or paste a model ID."}
               </FieldHelp>
             )}
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5 sm:col-span-2">
             {provider === "http" ? (
               <Input
                 label="Requested revision"
@@ -694,29 +694,27 @@ export function NewTaskPage() {
               {provider !== "http" &&
                 revisionLookup === "ready" &&
                 (revisionOptions.length > 0
-                  ? "Hub revisions loaded. The default was selected automatically; manual input is always allowed."
+                  ? "Hub revisions loaded. Choose a revision or enter your own."
                   : "No named revisions were returned. Manual input is still allowed.")}
               {provider !== "http" &&
                 revisionLookup === "error" &&
                 `Revision lookup unavailable: ${revisionLookupError}. Manual input is still allowed.`}
               {provider !== "http" &&
                 revisionLookup === "idle" &&
-                "Enter a complete model ID to load hub revisions, or type a branch, tag, version or commit manually."}
+                "Enter a model ID to see revisions, or type one manually."}
             </FieldHelp>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5 sm:col-span-2">
             <Input
               label="Artifact alias (optional)"
               value={artifactAlias}
               maxLength={128}
-              placeholder="For example: qwen-production"
+              placeholder="e.g. qwen-production"
               autoComplete="off"
               onChange={setArtifactAlias}
             />
             <FieldHelp>
-              A unique label reserved when this task is created. It identifies
-              the published artifact without changing its immutable identity or
-              storage path.
+              Reserve a unique name for this artifact when you create the task.
             </FieldHelp>
           </div>
         </Panel>
@@ -724,6 +722,7 @@ export function NewTaskPage() {
         <BouncyAccordion
           collapsible
           classNames={{
+            item: "rounded-xl! border border-border",
             trigger: "gap-2 py-3 sm:gap-4",
             title: "whitespace-normal",
           }}
@@ -746,14 +745,14 @@ export function NewTaskPage() {
           ]}
         />
 
-        <Panel className="grid gap-4 p-5 sm:p-7">
-          <SectionTitle title="2. Review the download" />
+        <Panel className="grid gap-3 p-4 sm:p-6">
+          <SectionTitle title="Review download" />
           <div aria-live="polite" className="grid gap-4">
             {estimateLookup === "idle" && (
-              <SectionTitle
-                title="Download preflight"
-                description="Enter a complete model ID and requested revision to validate availability and estimate its size."
-              />
+              <p className="text-sm text-muted-foreground">
+                Enter {provider === "http" ? "a URL" : "a model ID"} and
+                revision to check availability and size.
+              </p>
             )}
             {estimateLookup === "loading" && (
               <div className="grid gap-2">
@@ -783,20 +782,21 @@ export function NewTaskPage() {
                       </strong>
                       <span className="text-muted-foreground">
                         {duplicate.kind === "artifact"
-                          ? "This exact immutable revision is already stored. Starting another download would not create a second artifact."
+                          ? "Open the stored artifact to browse its files."
                           : `This exact immutable revision already has a ${duplicate.taskStatus?.replaceAll("_", " ") ?? "running"} task. A duplicate submission would reuse it.`}
                       </span>
                     </Notice>
                   )}
-                  <div className="flex items-center gap-2 text-sm font-medium text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                    Revision exists and is accessible with the configured
-                    credentials.
-                  </div>
+                  {!duplicate && (
+                    <div className="flex items-center gap-2 text-sm font-medium text-success">
+                      <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+                      Revision available
+                    </div>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Stat
                       label={
-                        displayReusedSize
+                        displayReusedSize || duplicate?.kind === "artifact"
                           ? "Artifact content"
                           : "Estimated download"
                       }
@@ -1063,19 +1063,24 @@ export function NewTaskPage() {
           </Notice>
         )}
         {error && <ErrorBox>{error}</ErrorBox>}
-        <div className="flex flex-wrap justify-end gap-3 rounded-2xl border border-border bg-card p-4 [&>button]:flex-1 sm:[&>button]:flex-none">
+        <div className="flex flex-wrap justify-end gap-3 [&>button]:flex-1 sm:[&>button]:flex-none">
           <Button variant="outline" onClick={() => navigate("/tasks")}>
             Cancel
           </Button>
           {duplicate?.taskId ? (
-            <Button
-              variant="secondary"
-              onClick={() => navigate(`/tasks/${duplicate.taskId}`)}
-            >
+            <Button onClick={() => navigate(`/tasks/${duplicate.taskId}`)}>
               Open existing task
             </Button>
           ) : duplicate?.kind === "artifact" ? (
-            <Button variant="secondary" onClick={() => navigate("/artifacts")}>
+            <Button
+              onClick={() =>
+                navigate(
+                  duplicate.artifactId
+                    ? `/artifacts/${encodeURIComponent(duplicate.artifactId)}`
+                    : "/artifacts",
+                )
+              }
+            >
               View artifact
             </Button>
           ) : (
@@ -1083,11 +1088,7 @@ export function NewTaskPage() {
               type="submit"
               state={busy || estimateLookup === "loading" ? "loading" : "idle"}
               loadingText={busy ? "Submitting…" : "Validating…"}
-              disabled={
-                !estimateIsCurrent ||
-                storageSufficient === false ||
-                (selectFiles && !validSelection)
-              }
+              disabled={!canSubmit}
             >
               {delayDownload ? "Schedule download" : "Start download"}
             </StatefulButton>

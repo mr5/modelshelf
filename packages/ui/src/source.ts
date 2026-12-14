@@ -1,5 +1,12 @@
 import type { Provider } from "./types.ts";
 
+/** Repository namespace, not necessarily the original model author. */
+export function sourceVendor(provider: Provider, sourceId: string): string | undefined {
+  if (provider === "filesystem" || provider === "http") return undefined;
+  const [owner, model] = sourceId.split("/", 2);
+  return owner && model ? owner : undefined;
+}
+
 export function sourceModelUrl(
   provider: Provider,
   sourceId: string,

@@ -4,8 +4,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StatefulButton } from "@/components/motion/button/stateful";
 import { Input } from "@/components/motion/input";
 import { ThemePicker } from "@/components/ThemePicker";
-import { BrandMark, ErrorBox, Eyebrow, Panel } from "@/components/ui";
-import { api } from "../api.ts";
+import { BrandMark, ErrorBox, Panel } from "@/components/ui";
+import { api, ApiError } from "../api.ts";
 
 export function LoginPage({ onLogin }: { onLogin: () => void }) {
   const [password, setPassword] = useState("");
@@ -25,11 +25,21 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
         body: JSON.stringify({ password }),
       });
       onLogin();
-      const from = (location.state as { from?: { pathname?: string } } | null)
-        ?.from?.pathname;
-      navigate(from ?? "/tasks", { replace: true });
+      const from = location.state?.from;
+      navigate(
+        from?.pathname
+          ? { pathname: from.pathname, search: from.search, hash: from.hash }
+          : "/tasks",
+        { replace: true },
+      );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Sign in failed");
+      setError(
+        cause instanceof ApiError && cause.status === 401
+          ? "Sign-in failed. Check the administrator password."
+          : cause instanceof Error
+            ? cause.message
+            : "Sign in failed",
+      );
       passwordRef.current?.focus();
     } finally {
       setBusy(false);
@@ -40,16 +50,18 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
       <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
         <ThemePicker />
       </div>
-      <Panel className="w-full max-w-[440px] p-7 sm:p-10">
-        <div className="mb-7">
+      <Panel className="w-full max-w-[400px] p-6 sm:p-8">
+        <div className="mb-5">
           <BrandMark large />
         </div>
-        <Eyebrow>Private model storage</Eyebrow>
-        <h1 className="mb-2 text-3xl font-semibold tracking-tight">
-          Open ModelShelf
+        <h1 className="mb-2 text-2xl font-semibold tracking-tight">
+          Sign in to ModelShelf
         </h1>
-        <p className="leading-relaxed text-muted-foreground">
-          Use the administrator password configured on the server.
+        <p
+          id="login-help"
+          className="text-sm leading-relaxed text-muted-foreground"
+        >
+          Use your administrator password to manage downloads and artifacts.
         </p>
         <form
           className="mt-7 grid gap-4"
@@ -62,7 +74,10 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
             type={showPassword ? "text" : "password"}
             value={password}
             autoComplete="current-password"
-            onChange={setPassword}
+            onChange={(value) => {
+              setPassword(value);
+              setError("");
+            }}
             leftIcon={<LockKeyhole />}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? "login-error" : "login-help"}
@@ -77,12 +92,6 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
               </button>
             }
           />
-          <p
-            id="login-help"
-            className="text-xs leading-relaxed text-muted-foreground"
-          >
-            Your session gives you access to downloads and shelf management.
-          </p>
           {error && (
             <div id="login-error">
               <ErrorBox>{error}</ErrorBox>
@@ -98,7 +107,7 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
             Sign in
           </StatefulButton>
         </form>
-        <div className="mt-7 border-t border-border pt-5 text-center">
+        <div className="mt-3 text-center">
           <Link
             className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline"
             to="/integration"
